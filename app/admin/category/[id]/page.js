@@ -23,6 +23,9 @@ const CategoryPage = () => {
     const [imagePreview, setImagePreview] = useState('');
     const [isUploading, setIsUploading] = useState(false);
     const [editingProduct, setEditingProduct] = useState(null);
+    // Picture the product had when the edit form opened. The page never deletes it:
+    // the server removes it after a save that replaces it.
+    const [editOriginalImage, setEditOriginalImage] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [adminPassword, setAdminPassword] = useState("");
     const [passwordError, setPasswordError] = useState("");
@@ -158,8 +161,24 @@ const CategoryPage = () => {
     };
 
     // ✅ Handle Image Upload
+    // Deletes a picture uploaded in this form but not saved yet. Saved pictures are left alone
+    // (and the server refuses to delete a picture a saved record still uses).
+    const deleteUnsavedImage = async (url, savedUrl = null) => {
+        if (!url || url === savedUrl || url === placeholderImage || !isCloudinaryUrl(url)) return;
+        const publicId = extractPublicId(url);
+        if (!publicId) return;
+        try {
+            await api.delete(`/api/delete-image?public_id=${publicId}`);
+        } catch (error) {
+            console.error('Error deleting unsaved image:', error);
+        }
+    };
+
     const handleImageUpload = async (e, isEditing, usePlaceholder) => {
         setIsUploading(true);
+        // Picture currently in the form (an unsaved upload, the placeholder or the saved one)
+        const currentImage = isEditing ? editingProduct?.image_path : newProduct.image_path;
+        const savedImage = isEditing ? editOriginalImage : null;
 
         if (usePlaceholder) {
             if (isEditing) {
@@ -168,6 +187,7 @@ const CategoryPage = () => {
                 setNewProduct(prev => ({ ...prev, image_path: placeholderImage }));
             }
             setImagePreview(placeholderImage);
+            await deleteUnsavedImage(currentImage, savedImage);
             setIsUploading(false);
             return;
         }
@@ -182,19 +202,6 @@ const CategoryPage = () => {
         formData.append('file', file);
 
         try {
-            // ✅ STEP 1: Delete Old Image (Only if it's a Cloudinary URL)
-            if (isEditing && editingProduct?.image_path) {
-                const previousImage = editingProduct.image_path;
-
-                if (isCloudinaryUrl(previousImage) && previousImage !== placeholderImage) {
-                    const publicId = extractPublicId(previousImage);
-                    if (publicId) {
-                        await api.delete(`/api/delete-image?public_id=${publicId}`);
-                    }
-                }
-            }
-
-            // ✅ STEP 2: Upload New Image
             const res = await api.post('/api/upload', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
@@ -208,6 +215,8 @@ const CategoryPage = () => {
                 } else {
                     setNewProduct(prev => ({ ...prev, image_path: newImageUrl }));
                 }
+                // The new upload replaces an earlier unsaved one: remove that one
+                await deleteUnsavedImage(currentImage, savedImage);
             } else {
                 console.error('Upload failed:', res.data.message);
             }
@@ -216,6 +225,20 @@ const CategoryPage = () => {
         } finally {
             setIsUploading(false);
         }
+    };
+
+    // Closing the add form without saving: nothing in it is saved, so delete its upload
+    const handleCloseAddModal = async () => {
+        const uploadedImage = newProduct.image_path;
+        setShowAddModal(false);
+        await deleteUnsavedImage(uploadedImage);
+    };
+
+    // Closing the edit form without saving: delete any unsaved upload, keep the saved picture
+    const handleCloseEditModal = async () => {
+        const currentImage = editingProduct?.image_path;
+        setShowEditModal(false);
+        await deleteUnsavedImage(currentImage, editOriginalImage);
     };
 
     const isCloudinaryUrl = (url) => {
@@ -305,6 +328,7 @@ const CategoryPage = () => {
     // ✅ Handle Editing a Product
     const handleEditClick = (product) => {
         setEditingProduct(product);
+        setEditOriginalImage(product.image_path || null);
         setImagePreview(product.image_path || '/images/placeholder.png');
         setShowEditModal(true);
         setErrors({});
@@ -380,13 +404,13 @@ const CategoryPage = () => {
                                 </div>
                                 <button
                                     onClick={() => handleAddClick()}
-                                    className="bg-blue-400 p-2 rounded-lg text-white hover:bg-blue-500"
+                                    className="bg-brand p-2 rounded-lg text-white hover:bg-brand-hover"
                                 >
                                     Add Product
                                 </button>
                                 <button
                                     onClick={handleDeleteClick}
-                                    className="bg-red-500 p-2 ml-3 rounded-lg text-white flex items-center hover:bg-red-600"
+                                    className="btn-danger p-2 ml-3 rounded-lg text-white flex items-center hover:bg-red-600"
                                 >
                                     Del Category
                                 </button>
@@ -415,7 +439,7 @@ const CategoryPage = () => {
                         {!isMobile && (
                             <button
                                 onClick={handleDeleteClick}
-                                className="bg-red-500 px-4 py-2 ml-3 rounded-lg text-white flex items-center hover:bg-red-600"
+                                className="btn-danger px-4 py-2 ml-3 rounded-lg text-white flex items-center hover:bg-red-600"
                             >
                                 <span className='mr-2'><FaTrash /></span>Delete Category
                             </button>
@@ -429,7 +453,7 @@ const CategoryPage = () => {
                                 </div>
                                 <button
                                     onClick={() => handleAddClick()}
-                                    className="bg-blue-400 px-4 py-2 rounded-lg text-white hover:bg-blue-500"
+                                    className="bg-brand px-4 py-2 rounded-lg text-white hover:bg-brand-hover"
                                 >
                                     Add New Product
                                 </button>
@@ -438,7 +462,7 @@ const CategoryPage = () => {
                     )}
                 </div>
 
-                <h1 className="text-sm sm:text-base md:text-lg italic font-bold text-center bg-blue-400 text-white py-0 mb-1 sm:py-2 rounded-lg">
+                <h1 className="text-sm sm:text-base md:text-lg italic font-bold text-center bg-brand text-white py-0 mb-1 sm:py-2 rounded-lg">
                     {selectedCategory?.category_name || "Product Listing"}
                 </h1>
 
@@ -446,10 +470,10 @@ const CategoryPage = () => {
                     {isMobile ? (
                         // ✅ Non-Draggable Table for Mobile
                         <table draggable="false" className=" table-auto w-full text-left border-collapse border border-gray-300">
-                            <thead draggable="false" className="bg-blue-400 text-white sticky top-[-1px] text-xs sm:text-sm md:text-sm z-10">
+                            <thead draggable="false" className="bg-brand text-white sticky top-[-1px] text-xs sm:text-sm md:text-sm z-10">
                                 <tr draggable="false">
-                                    <th className="border border-gray-300 py-2 px-2 sm:px-4 sticky left-[-1px] bg-blue-400">S#</th>
-                                    <th className="border border-gray-300 py-2 px-2 sm:px-4 sticky left-7 bg-blue-400">Product Image</th>
+                                    <th className="border border-gray-300 py-2 px-2 sm:px-4 sticky left-[-1px] bg-brand">S#</th>
+                                    <th className="border border-gray-300 py-2 px-2 sm:px-4 sticky left-7 bg-brand">Product Image</th>
                                     <th className="border border-gray-300 py-2 px-2 sm:px-4">Model</th>
                                     <th className="border border-gray-300 py-2 px-2 sm:px-4">Qty</th>
                                     <th className="border border-gray-300 py-2 px-2 sm:px-4">Unit Cost</th>
@@ -481,14 +505,14 @@ const CategoryPage = () => {
                                             <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700">{product.supplier}</td>
                                             {/* <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 min-w-24 text-[10px] sm:text-sm md:text-sm">{product.type}</td> */}
                                             {/* <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center font-bold">{calculateTotalCost(product).toLocaleString()}</td> */}
-                                            <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-green-700 text-[10px] sm:text-sm min-w-40">{product.comments || '-'}</td>
+                                            <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-brand-accent text-[10px] sm:text-sm min-w-40">{product.comments || '-'}</td>
                                             <td draggable="false" className="border border-gray-300 py-2 px-2 sm:px-4 text-center">
                                                 <button
                                                     onClick={(e) => {
                                                         e.stopPropagation(); // ✅ Prevent row click event from firing
                                                         handleEditClick(product);
                                                     }}
-                                                    className="bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500"
+                                                    className="bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover"
                                                 >
                                                     Edit
                                                 </button>
@@ -525,7 +549,7 @@ const CategoryPage = () => {
                                         {...provided.droppableProps}
                                         className="table-auto w-full text-left border-collapse border border-gray-300"
                                     >
-                                        <thead className="bg-blue-400 text-white sticky top-[-1px] text-xs sm:text-sm md:text-sm">
+                                        <thead className="bg-brand text-white sticky top-[-1px] text-xs sm:text-sm md:text-sm">
                                             <tr>
                                                 <th className="border border-gray-300 py-2 px-2 sm:px-4">S#</th>
                                                 <th className="border border-gray-300 py-2 px-2 sm:px-4">Product Image</th>
@@ -575,7 +599,7 @@ const CategoryPage = () => {
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700">{product.supplier}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center">{product.unit_cost > 0 ? product.unit_cost?.toLocaleString() : 0}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center font-bold">{calculateTotalCost(product) > 0 ? calculateTotalCost(product).toLocaleString() : "-"}</td>
-                                                                        <td className="border border-gray-300 py-2 px-2 sm:px-4 text-green-700 font-semibold min-w-40">{product.comments || '-'}</td>
+                                                                        <td className="border border-gray-300 py-2 px-2 sm:px-4 text-brand-accent font-semibold min-w-40">{product.comments || '-'}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center min-w-60">{product.deflection || '-'}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-center">
                                                                             <button
@@ -583,7 +607,7 @@ const CategoryPage = () => {
                                                                                     e.stopPropagation(); // ✅ Prevent row click event from firing
                                                                                     handleEditClick(product);
                                                                                 }}
-                                                                                className="bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500"
+                                                                                className="bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover"
                                                                             >
                                                                                 Edit
                                                                             </button>
@@ -628,8 +652,8 @@ const CategoryPage = () => {
             {showAddModal && (
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center px-4 sm:px-0">
                     <div className="bg-white p-4 sm:p-6 rounded-lg shadow-lg w-full max-w-lg sm:max-w-md relative text-gray-600 animate-fadeIn">
-                        <h2 className="text-lg sm:text-xl font-bold mb-4 text-blue-400 ">Add New Product</h2>
-                        <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={() => setShowAddModal(false)}>X</button>
+                        <h2 className="text-lg sm:text-xl font-bold mb-4 text-brand ">Add New Product</h2>
+                        <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={handleCloseAddModal}>X</button>
 
                         {errors.model && <p className="text-red-500 text-xs sm:text-sm">{errors.model}</p>}
                         <input type="text" name="model" required placeholder="Model" className="w-full mb-2 border p-2 text-sm sm:text-base" onChange={handleInputChange} value={newProduct.model} />
@@ -662,7 +686,7 @@ const CategoryPage = () => {
                         }} />}
 
                         <button onClick={handleAddProduct} disabled={isUploading}
-                            className={`w-full bg-blue-400 text-white px-4 py-2 mt-2 rounded-lg hover:bg-blue-500 text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                            className={`w-full bg-brand text-white px-4 py-2 mt-2 rounded-lg hover:bg-brand-hover text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
                             {isUploading ? 'Uploading...' : 'Add Product'}
                         </button>
                     </div>
@@ -672,8 +696,8 @@ const CategoryPage = () => {
             {showEditModal && (
                 <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center px-4 sm:px-0">
                     <div className="bg-white p-4 sm:p-6 rounded-lg shadow-lg w-full max-w-lg sm:max-w-md relative text-gray-600 animate-fadeIn">
-                        <h2 className="text-lg sm:text-xl font-bold mb-4 text-blue-400">Edit Product</h2>
-                        <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={() => setShowEditModal(false)}>X</button>
+                        <h2 className="text-lg sm:text-xl font-bold mb-4 text-brand">Edit Product</h2>
+                        <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={handleCloseEditModal}>X</button>
 
                         <label className="block text-xs sm:text-sm font-semibold">Model:</label>
                         {errors.model && <p className="text-red-500 text-xs sm:text-sm">{errors.model}</p>}
@@ -733,7 +757,7 @@ const CategoryPage = () => {
 
                         <button onClick={handleEditProduct}
                             disabled={isUploading}
-                            className={`w-full bg-blue-400 text-white px-4 py-2 mt-2 rounded-lg hover:bg-blue-500 text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                            className={`w-full bg-brand text-white px-4 py-2 mt-2 rounded-lg hover:bg-brand-hover text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
                             {isUploading ? "Uploading..." : "Save Changes"}
                         </button>
                     </div>
@@ -769,7 +793,7 @@ const CategoryPage = () => {
                         {/* ✅ Delete & Cancel Buttons */}
                         <div className="mt-4 flex flex-col sm:flex-row justify-center gap-2 sm:gap-4">
                             <button
-                                className={`bg-red-500 px-4 py-2 text-white rounded-lg text-sm sm:text-base ${isDeleting ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                className={`btn-danger px-4 py-2 text-white rounded-lg text-sm sm:text-base ${isDeleting ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 onClick={handleConfirmDelete}
                                 disabled={isDeleting}
                             >

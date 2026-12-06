@@ -201,6 +201,7 @@ const ProductDetail = () => {
     // ✅ Store original attachments before editing
     const handleEditStockClick = (stock) => {
         setEditingStock({ ...stock });
+        setStockError("");
         setShowEditModal(true);
         setIsEditing(true);
         setSelectedFiles(stock.attachments || []); // ✅ Load existing attachments
@@ -283,7 +284,7 @@ const ProductDetail = () => {
             }
         } catch (error) {
             console.error("🚨 Error updating stock:", error);
-            setStockError("Error updating stock.");
+            setStockError(error.response?.data?.message || "Error updating stock.");
         }
     };
 
@@ -295,12 +296,18 @@ const ProductDetail = () => {
 
     // ✅ Remove Attachment from Cloudinary & State
     const removeAttachment = async (publicId, isEditing = false) => {
-        console.log("🗑️ Deleting Attachment:", publicId);
+        console.log("🗑️ Removing Attachment:", publicId);
 
         try {
-            // ✅ Delete from Cloudinary
-            await api.delete(`/api/delete-attachment?public_id=${publicId}`);
-            console.log("✅ Attachment Deleted from Cloudinary");
+            // ✅ A file the saved entry already has is only taken off the list here: the server
+            // deletes it once the change is saved. Unsaved uploads are deleted right away.
+            // Exact match: a substring check would also catch a sibling like "scan_2" when removing "scan".
+            const isSameFile = (url) => extractPublicId(url) === publicId;
+            const isSavedAttachment = isEditing && originalAttachments.some(isSameFile);
+            if (!isSavedAttachment) {
+                await api.delete(`/api/delete-attachment?public_id=${publicId}`);
+                console.log("✅ Unsaved attachment deleted from Cloudinary");
+            }
 
             if (isEditing) {
                 setEditingStock((prev) => {
@@ -308,17 +315,17 @@ const ProductDetail = () => {
 
                     return {
                         ...prev,
-                        attachments: prev.attachments ? prev.attachments.filter((url) => !url.includes(publicId)) : [],
+                        attachments: prev.attachments ? prev.attachments.filter((url) => !isSameFile(url)) : [],
                     };
                 });
 
                 // ✅ Remove from `newAttachments` state
-                setNewAttachments((prev) => prev.filter((url) => !url.includes(publicId)));
+                setNewAttachments((prev) => prev.filter((url) => !isSameFile(url)));
             } else {
                 // ✅ Remove from stock transaction UI state
                 setStockTransaction((prev) => ({
                     ...prev,
-                    attachments: prev.attachments ? prev.attachments.filter((url) => !url.includes(publicId)) : [],
+                    attachments: prev.attachments ? prev.attachments.filter((url) => !isSameFile(url)) : [],
                 }));
             }
 
@@ -343,49 +350,21 @@ const ProductDetail = () => {
             return;
         }
 
-        // ✅ Extract Cloudinary public IDs from URLs
-        const publicIds = stockItem.attachments.map(url => {
-            const parts = url.split('/');
-            const filenameWithExt = parts.pop(); // Get filename with extension
-            const lastDotIndex = filenameWithExt.lastIndexOf(".");
-            // const filename = filenameWithExt.split('.')[-1]; // Remove extension
-            const filename = lastDotIndex !== -1 ? filenameWithExt.slice(0, lastDotIndex) : filenameWithExt;
-            const isPDForDocx = filenameWithExt.endsWith('.pdf') || filenameWithExt.endsWith('.docx') || filenameWithExt.endsWith('.doc');
-
-            // ✅ For images, remove extensions in public_id
-            // ✅ For PDFs/DOCs, keep the extension
-            return isPDForDocx
-                ? `${parts.pop()}/${filenameWithExt}` // PDFs & DOCX keep the extension
-                : `${parts.pop()}/${filename}`; // Images remove the extension
-        });
-
-        console.log("🗑️ Cloudinary Public IDs to Delete:", publicIds);
-
         try {
-            // ✅ Delete images from Cloudinary (calling API for each image)
-            await Promise.all(publicIds.map(async (publicId) => {
-                await api.delete(`/api/delete-attachment?public_id=${publicId}`);
+            // ✅ The server deletes the entry first and only then its files (files another entry
+            // still uses are kept). If it refuses, e.g. stock would go negative, nothing is lost.
+            const response = await api.delete(`/api/stock/${stockToDelete}`);
+            console.log("✅ Stock Deleted:", response.data);
+
+            setStocks(prevStocks => prevStocks.filter(stock => stock._id !== stockToDelete));
+            setProduct(prev => ({
+                ...prev,
+                quantity: response.data.product.quantity
             }));
-
-            console.log("✅ Cloudinary images deleted successfully.");
-
-            // ✅ Delete the stock entry from the database
-            api.delete(`/api/stock/${stockToDelete}`)
-                .then(response => {
-                    console.log("✅ Stock Deleted:", response.data);
-
-                    setStocks(prevStocks => prevStocks.filter(stock => stock._id !== stockToDelete));
-                    setProduct(prev => ({
-                        ...prev,
-                        quantity: response.data.product.quantity
-                    }));
-                    setShowDeleteModal(false);
-                })
-                .catch(error => {
-                    console.error("🚨 Error deleting stock:", error.response?.data || error.message);
-                });
+            setShowDeleteModal(false);
         } catch (error) {
-            console.error("🚨 Error deleting stock or images:", error);
+            console.error("🚨 Error deleting stock:", error.response?.data || error.message);
+            alert(error.response?.data?.message || "Could not delete this stock entry.");
         }
     };
 
@@ -568,7 +547,7 @@ const ProductDetail = () => {
                             <div className='bg-gray-400 rounded-full p-2 flex items-center justify-center shadow shadow-black hover:bg-gray-500' onClick={() => router.push('/admin/category')}>
                                 <FaHome className='w-4 h-4 text-white' />
                             </div>
-                            <button onClick={() => handleDeleteProductClick()} className="bg-red-500 flex items-center px-3 py-2 rounded-lg text-white text-xs sm:text-sm">
+                            <button onClick={() => handleDeleteProductClick()} className="btn-danger flex items-center px-3 py-2 rounded-lg text-white text-xs sm:text-sm">
                                 <FaTrash className='mr-3' /><span>Delete Product</span>
                             </button>
                         </div>
@@ -686,10 +665,10 @@ const ProductDetail = () => {
                         </div>
                     )}
                     <div className='flex gap-4 justify-end'>
-                        <button className="bg-blue-400 flex items-center px-3 py-2 rounded-lg text-white hover:bg-blue-500 text-xs sm:text-sm" onClick={() => handleStockModalOpen("Stock In")}>
+                        <button className="bg-brand flex items-center px-3 py-2 rounded-lg text-white hover:bg-brand-hover text-xs sm:text-sm" onClick={() => handleStockModalOpen("Stock In")}>
                             <FaPlus className='mr-3' /><span>Stock In</span>
                         </button>
-                        <button className="bg-blue-400 flex items-center px-3 py-2 rounded-lg text-white hover:bg-blue-500 text-xs sm:text-sm" onClick={() => handleStockModalOpen("Stock Out")}>
+                        <button className="bg-brand flex items-center px-3 py-2 rounded-lg text-white hover:bg-brand-hover text-xs sm:text-sm" onClick={() => handleStockModalOpen("Stock Out")}>
                             <FaMinus className='mr-3' /><span>Stock Out</span>
                         </button>
                     </div>
@@ -755,12 +734,12 @@ const ProductDetail = () => {
 
                                                             return (
                                                                 <div key={index} className="flex items-center gap-1">
-                                                                    <FileIcon className="text-blue-500 w-[12px] min-w-[12px]" />
+                                                                    <FileIcon className="text-brand-hover w-[12px] min-w-[12px]" />
                                                                     <a
                                                                         href={url}
                                                                         target="_blank"
                                                                         rel="noopener noreferrer"
-                                                                        className="text-blue-500 hover:underline flex-grow truncate"
+                                                                        className="text-brand-hover hover:underline flex-grow truncate"
                                                                         style={{ maxWidth: "180px" }} // ✅ Ensures consistent truncation
                                                                     >
                                                                         {filenameWithExt}
@@ -774,10 +753,10 @@ const ProductDetail = () => {
                                                 )}
                                             </td>
                                             <td className="border border-gray-200 py-1 px-2 sm:px-4 text-center min-w-36">
-                                                <button onClick={() => handleEditStockClick(stock)} className="bg-blue-400 px-3 py-1 rounded text-white mr-2">
+                                                <button onClick={() => handleEditStockClick(stock)} className="bg-brand px-3 py-1 rounded text-white mr-2">
                                                     Edit
                                                 </button>
-                                                <button onClick={() => handleDeleteStockClick(stock._id)} className="bg-red-500 px-3 py-1 rounded text-white">
+                                                <button onClick={() => handleDeleteStockClick(stock._id)} className="btn-danger px-3 py-1 rounded text-white">
                                                     Delete
                                                 </button>
                                             </td>
@@ -822,7 +801,7 @@ const ProductDetail = () => {
             {showStockModal && (
                 <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex justify-center items-center">
                     <div className="bg-white p-6 rounded-lg shadow-lg w-96 text-gray-600 relative">
-                        <h2 className="text-xl font-bold mb-4 text-center text-blue-400">{stockType}</h2>
+                        <h2 className="text-xl font-bold mb-4 text-center text-brand">{stockType}</h2>
                         <button className="absolute top-2 right-2 text-gray-600" onClick={handleStockModalClose}>X</button>
 
                         {/* ✅ Quantity (Required) */}
@@ -845,7 +824,7 @@ const ProductDetail = () => {
                             <div className="mt-2">
                                 {stockTransaction.attachments.map((url, index) => (
                                     <div key={index} className="flex items-center justify-between gap-2 border p-2">
-                                        <a href={url} target="_blank" className="text-blue-500 truncate text-xs hover:underline">{url.split('/').pop()}</a>
+                                        <a href={url} target="_blank" className="text-brand-hover truncate text-xs hover:underline">{url.split('/').pop()}</a>
                                         <button onClick={() => removeAttachment(extractPublicId(url))} className="text-red-500 w-4 h-4 flex items-center justify-center font-bold">x</button>
                                     </div>
                                 ))}
@@ -856,7 +835,7 @@ const ProductDetail = () => {
 
                         {/* ✅ Submit Button */}
                         <button onClick={handleAddStockTransaction}
-                            className={`bg-blue-400 px-4 py-2 mt-4 text-white rounded-lg ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                            className={`bg-brand px-4 py-2 mt-4 text-white rounded-lg ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
                             disabled={isUploading}>
                             {isUploading ? 'Uploading...' : 'Submit'}
                         </button>
@@ -869,7 +848,7 @@ const ProductDetail = () => {
             {showEditModal && editingStock && (
                 <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex justify-center items-center">
                     <div className="bg-white p-6 rounded-lg shadow-lg w-96 text-gray-600 relative">
-                        <h2 className="text-xl font-bold mb-4 text-blue-400">Edit Stock</h2>
+                        <h2 className="text-xl font-bold mb-4 text-brand">Edit Stock</h2>
                         <button className="absolute top-2 right-2 text-gray-600" onClick={handleEditModalClose}>X</button>
 
                         {/* ✅ Quantity Input */}
@@ -923,7 +902,7 @@ const ProductDetail = () => {
                             <div className="mt-2">
                                 {newAttachments.map((url, index) => (
                                     <div key={index} className="flex items-center justify-between gap-2 border p-2">
-                                        <a href={url} target="_blank" className="text-blue-500 text-xs truncate hover:underline">{url.split('/').pop()}</a>
+                                        <a href={url} target="_blank" className="text-brand-hover text-xs truncate hover:underline">{url.split('/').pop()}</a>
                                         <button onClick={() => removeAttachment(extractPublicId(url), true)} className="text-red-500 w-4 h-4 flex justify-center items-center font-bold">x</button>
                                     </div>
                                 ))}
@@ -936,15 +915,17 @@ const ProductDetail = () => {
                                 <label className="block text-gray-700 font-semibold">Existing Attachments:</label>
                                 {editingStock.attachments.map((url, index) => (
                                     <div key={index} className="flex items-center justify-between gap-2 border p-2">
-                                        <a href={url} target="_blank" className="text-blue-500 text-xs truncate hover:underline">{url.split('/').pop()}</a>
+                                        <a href={url} target="_blank" className="text-brand-hover text-xs truncate hover:underline">{url.split('/').pop()}</a>
                                         <button onClick={() => removeAttachment(extractPublicId(url), true)} className="text-red-500 w-4 h-4 flex justify-center items-center font-bold">x</button>
                                     </div>
                                 ))}
                             </div>
                         )}
 
+                        {stockError && <p className="text-red-500 text-sm mt-2">{stockError}</p>}
+
                         {/* ✅ Save Changes Button */}
-                        <button onClick={handleSaveStockChanges} className="bg-blue-400 px-4 py-2 mt-4 text-white rounded-lg w-full">
+                        <button onClick={handleSaveStockChanges} className="bg-brand px-4 py-2 mt-4 text-white rounded-lg w-full">
                             Save Changes
                         </button>
                     </div>
@@ -958,7 +939,7 @@ const ProductDetail = () => {
                     <div className="bg-white p-6 rounded-lg shadow-lg w-96 text-gray-600 text-center relative">
                         <h2 className="text-xl font-bold mb-4 text-gray-600">Confirm Delete Transaction?</h2>
                         <button className="absolute top-2 right-2 text-gray-600" onClick={() => setShowDeleteModal(false)}>X</button>
-                        <button onClick={handleConfirmDeleteStock} className="bg-red-500 px-4 py-2 text-white rounded-lg mr-2">
+                        <button onClick={handleConfirmDeleteStock} className="btn-danger px-4 py-2 text-white rounded-lg mr-2">
                             Yes, Delete
                         </button>
                         <button onClick={() => setShowDeleteModal(false)} className="bg-gray-400 px-4 py-2 text-white rounded-lg">
@@ -998,7 +979,7 @@ const ProductDetail = () => {
                         {/* ✅ Delete & Cancel Buttons */}
                         <div className="mt-4 flex justify-center">
                             <button
-                                className={`bg-red-500 px-4 py-2 text-white rounded-lg mr-2 ${isDeleting ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                className={`btn-danger px-4 py-2 text-white rounded-lg mr-2 ${isDeleting ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 onClick={handleConfirmDeleteProduct}
                                 disabled={isDeleting}
                             >

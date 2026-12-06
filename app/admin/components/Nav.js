@@ -2,11 +2,14 @@ import React, { useState, useEffect } from "react";
 import { FaChevronDown } from "react-icons/fa"; // Dropdown icon
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { useCompany } from "@/utils/CompanyContext";
+import { COMPANIES } from "@/utils/companies";
 
 const Nav = () => {
     const [user, setUser] = useState(null);
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const router = useRouter();
+    const { company } = useCompany();
 
     useEffect(() => {
         const storedUser = JSON.parse(localStorage.getItem("User"));
@@ -26,12 +29,26 @@ const Nav = () => {
                 {/* Logo - Click to go to Categories */}
                 <div className="flex items-center cursor-pointer" onClick={() => router.push("/admin/category")}>
                     <Image
-                        src="/images/farsight-logo.png"
-                        alt="Farsight Logo"
+                        src={COMPANIES.farsight.logo}
+                        alt={COMPANIES.farsight.logoAlt}
                         width={250}
                         height={60}
                         className="w-40 sm:w-52 md:w-64"
                     />
+                    {/* VIBROZ mode: FarSight logo | divider | VIBROZ logo */}
+                    {company === "vibroz" && (
+                        <>
+                            <span aria-hidden="true" className="mx-2 sm:mx-4 h-8 sm:h-12 w-px bg-gray-300" />
+                            <Image
+                                src={COMPANIES.vibroz.logo}
+                                alt={COMPANIES.vibroz.logoAlt}
+                                width={250}
+                                height={126}
+                                unoptimized
+                                className="w-20 sm:w-28 md:w-32 h-auto"
+                            />
+                        </>
+                    )}
                 </div>
 
                 {/* User Menu */}
