@@ -87,8 +87,8 @@ const Admin = () => {
 
             {/* ✅ Login Form */}
             <div className="flex justify-center text-black items-center h-[80vh] px-4">
-                <div className="w-full max-w-md bg-white shadow-md p-6 rounded-lg border border-blue-400">
-                    <h1 className="text-2xl font-bold text-center text-blue-400">LOGIN</h1>
+                <div className="w-full max-w-md bg-white shadow-md p-6 rounded-lg border border-brand">
+                    <h1 className="text-2xl font-bold text-center text-brand">LOGIN</h1>
                     <p className="text-gray-600 text-center mb-6">Access the admin panel</p>
 
 
@@ -122,7 +122,7 @@ const Admin = () => {
                         {/* ✅ Login Button */}
                         <button
                             type="submit"
-                            className={`bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500 w-full ${loading ? "opacity-50 cursor-not-allowed" : ""
+                            className={`bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover w-full ${loading ? "opacity-50 cursor-not-allowed" : ""
                                 }`}
                             disabled={loading}
                             onClick={handleSubmit}

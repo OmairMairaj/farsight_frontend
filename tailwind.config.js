@@ -10,6 +10,14 @@ module.exports = {
       colors: {
         background: "var(--background)",
         foreground: "var(--foreground)",
+        // Per-company brand colors, values defined in app/globals.css ([data-company])
+        brand: {
+          DEFAULT: "rgb(var(--brand) / <alpha-value>)",
+          hover: "rgb(var(--brand-hover) / <alpha-value>)",
+          strong: "rgb(var(--brand-strong) / <alpha-value>)",
+          soft: "rgb(var(--brand-soft) / <alpha-value>)",
+          accent: "rgb(var(--brand-accent) / <alpha-value>)",
+        },
       },
       fontFamily: {
         sans: ["Inter", "sans-serif"],

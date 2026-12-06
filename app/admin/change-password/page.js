@@ -31,7 +31,6 @@ const ChangePassword = () => {
 
         try {
             setLoading(true);
-            const token = JSON.parse(localStorage.getItem('User'))?.token;
             const response = await api.put('/api/user/change-password', {
                 currentPassword,
                 newPassword
@@ -65,7 +64,7 @@ const ChangePassword = () => {
             <Nav />
             <div className="container mx-auto flex items-center justify-center h-[70vh]">
                 <div className='flex flex-col p-8 items-center justify-between mb-6 w-1/3 min-w-72 bg-white shadow-md rounded-xl mt-10'>
-                    <h2 className="text-2xl text-blue-400 font-semibold text-center mb-4">Change Password</h2>
+                    <h2 className="text-2xl text-brand font-semibold text-center mb-4">Change Password</h2>
 
 
 
@@ -103,7 +102,7 @@ const ChangePassword = () => {
 
                         <button
                             type="submit"
-                            className={`w-full mt-4 bg-blue-500 text-white py-2 rounded ${loading ? 'opacity-50 cursor-not-allowed' : 'hover:bg-blue-600'}`}
+                            className={`w-full mt-4 bg-brand-hover text-white py-2 rounded ${loading ? 'opacity-50 cursor-not-allowed' : 'hover:bg-brand-strong'}`}
                             disabled={loading}
                         >
                             {loading ? 'Updating...' : 'Update Password'}

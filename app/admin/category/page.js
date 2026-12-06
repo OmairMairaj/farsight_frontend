@@ -5,11 +5,14 @@ import { useRouter } from 'next/navigation';
 import React, { useState, useEffect } from 'react';
 import api from '@/utils/axiosInstance';
 import Nav from '../components/Nav';
+import CompanySwitcher from '../components/CompanySwitcher';
+import { useCompany } from '@/utils/CompanyContext';
 import { useAdminAuth } from '@/utils/checkAuth';
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 
 const Admin = () => {
     useAdminAuth();
+    const { company, ready } = useCompany();
 
     const router = useRouter();
     const [categories, setCategories] = useState();
@@ -18,7 +21,9 @@ const Admin = () => {
     const [showAddModal, setShowAddModal] = useState(false);
     const [imagePreview, setImagePreview] = useState('');
     const [isUploading, setIsUploading] = useState(false);
-    const [uploadedImagePublicId, setUploadedImagePublicId] = useState(null);
+    // Picture the category had when the edit form opened. The page never deletes it:
+    // the server removes it after a save that replaces it.
+    const [editOriginalImage, setEditOriginalImage] = useState(null);
     const [newCategory, setNewCategory] = useState({
         category_name: '',
         category_image_path: '',
@@ -55,13 +60,18 @@ const Admin = () => {
     }, []);
 
     // Fetch categories from the backend
+    // Refetches whenever the selected company changes
     useEffect(() => {
+        if (!ready) return;
+        let cancelled = false;
+        setCategories([]); // don't show the previous company's rows while loading
         api.get('/api/category')
             .then((response) => {
-                setCategories(response.data);
+                if (!cancelled) setCategories(response.data);
             })
             .catch(error => console.error('Error fetching categories:', error));
-    }, []);
+        return () => { cancelled = true; };
+    }, [company, ready]);
 
     // Function to calculate total cost of a category
     const calculateCategoryTotalCost = (category) => {
@@ -83,6 +93,7 @@ const Admin = () => {
     // Handle edit button click
     const handleEditClick = (category) => {
         setSelectedCategory({ ...category });
+        setEditOriginalImage(category.category_image_path || null);
         setImagePreview(category.category_image_path || '/images/placeholder.png');
         setShowEditModal(true);
         setIsUploading(false); // ✅ Reset upload state
@@ -106,8 +117,24 @@ const Admin = () => {
         }));
     };
 
+    // Deletes a picture uploaded in this form but not saved yet. Saved pictures are left alone
+    // (and the server refuses to delete a picture a saved record still uses).
+    const deleteUnsavedImage = async (url, savedUrl = null) => {
+        if (!url || url === savedUrl || url === placeholderImage || !isCloudinaryUrl(url)) return;
+        const publicId = extractPublicId(url);
+        if (!publicId) return;
+        try {
+            await api.delete(`/api/delete-image?public_id=${publicId}`);
+        } catch (error) {
+            console.error('Error deleting unsaved image:', error);
+        }
+    };
+
     const handleImageUpload = async (e, isNew = false, usePlaceholder = false) => {
         setIsUploading(true); // ✅ Start uploading
+        // Picture currently in the form (an unsaved upload, the placeholder or the saved one)
+        const currentImage = isNew ? newCategory.category_image_path : selectedCategory?.category_image_path;
+        const savedImage = isNew ? null : editOriginalImage;
 
         if (usePlaceholder) {
             if (isNew) {
@@ -116,8 +143,8 @@ const Admin = () => {
                 setSelectedCategory(prev => ({ ...prev, category_image_path: placeholderImage }));
             }
             setImagePreview(placeholderImage);
+            await deleteUnsavedImage(currentImage, savedImage);
             setIsUploading(false);
-            setUploadedImagePublicId(null);
             return;
         }
 
@@ -131,17 +158,6 @@ const Admin = () => {
         formData.append('file', file);
 
         try {
-            if (!isNew && selectedCategory?.category_image_path) {
-                const previousImage = selectedCategory.category_image_path;
-
-                if (isCloudinaryUrl(previousImage) && previousImage !== placeholderImage) {
-                    const publicId = extractPublicId(previousImage);
-                    if (publicId) {
-                        await api.delete(`/api/delete-image?public_id=${publicId}`);
-                    }
-                }
-            }
-
             const res = await api.post('/api/upload', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
@@ -155,7 +171,8 @@ const Admin = () => {
                     setSelectedCategory(prev => ({ ...prev, category_image_path: data.url }));
                 }
                 setImagePreview(data.url);
-                setUploadedImagePublicId(extractPublicId(data.url));
+                // The new upload replaces an earlier unsaved one: remove that one
+                await deleteUnsavedImage(currentImage, savedImage);
             } else {
                 console.error('Upload failed:', data.message);
             }
@@ -213,54 +230,30 @@ const Admin = () => {
     };
 
 
+    // Remove button in the edit form: clears the picture. A saved picture is removed by the
+    // server when the change is saved; an unsaved upload is deleted now.
     const handleRemoveImage = async () => {
-        // If the current image is a placeholder, just reset it
-        if (imagePreview === placeholderImage) {
-            setImagePreview("/images/placeholder.png");
-            if (selectedCategory) {
-                setSelectedCategory(prev => ({ ...prev, category_image_path: "" }));
-            } else {
-                setNewCategory(prev => ({ ...prev, category_image_path: "" }));
-            }
-            return;
-        }
-
-        // If it's a Cloudinary image, delete it
-        if (isCloudinaryUrl(imagePreview)) {
-            const publicId = extractPublicId(imagePreview);
-            if (publicId) {
-                try {
-                    await api.delete(`/api/delete-image?public_id=${publicId}`);
-                    console.log(`✅ Deleted from Cloudinary: ${publicId}`);
-                } catch (error) {
-                    console.error("🚨 Error deleting image from Cloudinary:", error);
-                }
-            }
-        }
-
-        // Remove the image from state
+        const currentImage = selectedCategory?.category_image_path;
         setImagePreview("/images/placeholder.png");
-        if (selectedCategory) {
-            setSelectedCategory(prev => ({ ...prev, category_image_path: "" }));
-        } else {
-            setNewCategory(prev => ({ ...prev, category_image_path: "" }));
-        }
+        setSelectedCategory(prev => ({ ...prev, category_image_path: "" }));
+        await deleteUnsavedImage(currentImage, editOriginalImage);
+    };
+
+    // Closing the edit form without saving: delete any unsaved upload, keep the saved picture
+    const handleCloseEditModal = async () => {
+        const currentImage = selectedCategory?.category_image_path;
+        setShowEditModal(false);
+        setError(null);
+        await deleteUnsavedImage(currentImage, editOriginalImage);
     };
 
     const handleCloseAddModal = async () => {
-        if (uploadedImagePublicId) {
-            try {
-                await api.delete(`/api/delete-image?public_id=${uploadedImagePublicId}`);
-                console.log(`✅ Deleted orphan Cloudinary image: ${uploadedImagePublicId}`);
-            } catch (error) {
-                console.error("🚨 Error deleting orphan image from Cloudinary:", error);
-            }
-        }
-        setUploadedImagePublicId(null); // ✅ Reset public_id
+        const uploadedImage = newCategory.category_image_path;
         setShowAddModal(false);
         setError(null);
         setNewCategory({ category_name: '', category_image_path: '', comments: '' }); // ✅ Reset form
         setImagePreview('');
+        await deleteUnsavedImage(uploadedImage); // nothing in the add form is saved yet
     };
 
 
@@ -311,18 +304,21 @@ const Admin = () => {
                     <div className="flex items-center">
                         <img src="/images/farsight-logo.png" alt="Farsight Logo" width={250} height={60} className="mr-4 w-64 h-16" />
                     </div>
-                    <button onClick={() => router.push('/')} className="bg-blue-400 px-8 py-2 rounded-xl text-white hover:bg-blue-500">
+                    <button onClick={() => router.push('/')} className="bg-brand px-8 py-2 rounded-xl text-white hover:bg-brand-hover">
                         LOGOUT
                     </button>
                 </div>
             </nav> */}
             <Nav />
             <div className="container mx-auto mt-4 px-4 sm:px-6 text-sm">
-                <div className="flex justify-between items-center mb-2">
-                    <h1 className="text-2xl sm:text-3xl font-bold text-blue-400">Product Portfolio</h1>
+                <div className="flex justify-between items-center gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+                        <h1 className="text-2xl sm:text-3xl font-bold text-brand">Product Portfolio</h1>
+                        <CompanySwitcher />
+                    </div>
                     <button
                         onClick={() => handleAddClick()}
-                        className="bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500 text-sm sm:text-base"
+                        className="bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover text-sm sm:text-base shrink-0"
                     >
                         {isMobile ? "Add New" : "Add New Category"}
                     </button>
@@ -332,7 +328,7 @@ const Admin = () => {
                 <div className="table-container overflow-x-auto overflow-y-auto h-[70vh] rounded-lg {border border-gray-300">
                     {isMobile ? (
                         <table className="table-auto w-full text-left border-collapse border border-gray-300">
-                            <thead className="bg-blue-400 text-white text-xs sm:text-sm md:text-sm sticky top-[-1px]">
+                            <thead className="bg-brand text-white text-xs sm:text-sm md:text-sm sticky top-[-1px]">
                                 <tr>
                                     <th className="border border-gray-300 py-2 px-2 sm:px-4 text-center">S#</th>
                                     <th className="border border-gray-300 py-2 px-2 sm:px-4 min-w-40">Product Name</th>
@@ -362,7 +358,7 @@ const Admin = () => {
                                             {/* <td className="border border-gray-300 px-2 sm:px-4 py-2 text-center text-gray-800 font-bold">
                                                 {calculateCategoryTotalCost(category).toLocaleString()}
                                             </td> */}
-                                            <td className="border border-gray-300 px-2 sm:px-4 py-2 text-left text-green-700 font-semibold min-w-48 max-w-48 sm:max-w-96 truncate-3-lines">
+                                            <td className="border border-gray-300 px-2 sm:px-4 py-2 text-left text-brand-accent font-semibold min-w-48 max-w-48 sm:max-w-96 truncate-3-lines">
                                                 {category.comments || '--'}
                                             </td>
                                             {/* <td className="border border-gray-300 px-2 sm:px-4 py-2 text-center">
@@ -371,7 +367,7 @@ const Admin = () => {
                                                         e.stopPropagation(); // ✅ Prevent row click event from firing
                                                         handleEditClick(category);
                                                     }}
-                                                    className="bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500"
+                                                    className="bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover"
                                                 >
                                                     Edit
                                                 </button>
@@ -413,7 +409,7 @@ const Admin = () => {
                                         {...provided.droppableProps}
                                         className="table-auto w-full text-left border-collapse border border-gray-300"
                                     >
-                                        <thead className="bg-blue-400 text-white text-xs sm:text-sm md:text-sm sticky top-[-1px]">
+                                        <thead className="bg-brand text-white text-xs sm:text-sm md:text-sm sticky top-[-1px]">
                                             <tr>
                                                 <th className="border border-gray-300 py-2 px-2 sm:px-4 text-center">S#</th>
                                                 <th className="border border-gray-300 py-2 px-2 sm:px-4 min-w-40">Category Name</th>
@@ -452,7 +448,7 @@ const Admin = () => {
                                                                     <td className="border border-gray-300 px-2 sm:px-4 py-2 text-center text-gray-800 font-bold">
                                                                         {calculateCategoryTotalCost(category) > 0 ? calculateCategoryTotalCost(category).toLocaleString() : "-"}
                                                                     </td>
-                                                                    <td className="border border-gray-300 px-2 sm:px-4 py-2 text-left text-green-700 font-semibold min-w-48 max-w-48 sm:max-w-96 truncate-3-lines">
+                                                                    <td className="border border-gray-300 px-2 sm:px-4 py-2 text-left text-brand-accent font-semibold min-w-48 max-w-48 sm:max-w-96 truncate-3-lines">
                                                                         {category.comments || '--'}
                                                                     </td>
                                                                     <td className="border border-gray-300 px-2 sm:px-4 py-2 text-center">
@@ -461,7 +457,7 @@ const Admin = () => {
                                                                                 e.stopPropagation(); // ✅ Prevent row click event from firing
                                                                                 handleEditClick(category);
                                                                             }}
-                                                                            className="bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500"
+                                                                            className="bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover"
                                                                         >
                                                                             Edit
                                                                         </button>
@@ -509,8 +505,8 @@ const Admin = () => {
                 showEditModal && (
                     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center px-4 sm:px-0">
                         <div className="bg-white p-6 rounded-lg shadow-lg w-full max-w-lg sm:max-w-md relative text-gray-600 animate-fadeIn">
-                            <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={() => setShowEditModal(false)}>✕</button>
-                            <h2 className="text-xl sm:text-2xl text-blue-400 font-bold mb-4">Edit Category</h2>
+                            <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={handleCloseEditModal}>✕</button>
+                            <h2 className="text-xl sm:text-2xl text-brand font-bold mb-4">Edit Category</h2>
 
                             {/* Category Name */}
                             <label className="block text-gray-700 mb-1 text-sm">Category Name</label>
@@ -547,7 +543,7 @@ const Admin = () => {
                                     {/* Delete button */}
                                     {imagePreview !== '/images/placeholder.png' &&
                                         <button
-                                            className="absolute top-0 right-0 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs"
+                                            className="absolute top-0 right-0 btn-danger text-white rounded-full w-5 h-5 flex items-center justify-center text-xs"
                                             onClick={() => handleRemoveImage()}
                                         >
                                             X
@@ -578,7 +574,7 @@ const Admin = () => {
                             {/* Error Message */}
                             {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
 
-                            <button onClick={handleSaveChanges} disabled={isUploading} className={`w-full bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500 text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                            <button onClick={handleSaveChanges} disabled={isUploading} className={`w-full bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                 {isUploading ? 'Uploading...' : 'Save Changes'}
                             </button>
                         </div>
@@ -592,7 +588,7 @@ const Admin = () => {
                     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center px-4 sm:px-0">
                         <div className="bg-white p-6 rounded-lg shadow-lg w-full max-w-lg sm:max-w-md relative text-gray-600 animate-fadeIn">
                             <button className="absolute top-2 right-2 text-gray-600 hover:text-gray-800 px-2" onClick={handleCloseAddModal}>✕</button>
-                            <h2 className="text-xl sm:text-2xl text-blue-400 font-bold mb-4">Add New Category</h2>
+                            <h2 className="text-xl sm:text-2xl text-brand font-bold mb-4">Add New Category</h2>
 
                             {/* Category Name */}
                             <label className="block text-gray-700 mb-1 text-sm">Category Name</label>
@@ -638,7 +634,7 @@ const Admin = () => {
                             {/* Error Message */}
                             {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
 
-                            <button onClick={handleSaveNewCategory} disabled={isUploading} className={`w-full bg-blue-400 text-white px-4 py-2 rounded-lg hover:bg-blue-500 text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                            <button onClick={handleSaveNewCategory} disabled={isUploading} className={`w-full bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover text-sm sm:text-base ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                 {isUploading ? 'Uploading...' : 'Save Category'}
                             </button>
                         </div>

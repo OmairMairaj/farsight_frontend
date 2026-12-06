@@ -14,6 +14,52 @@
   }
 }
 
+/* Company themes (RGB triplets for Tailwind's rgb(var(--x) / <alpha-value>)).
+   FarSight values are the exact Tailwind blue/green classes previously hardcoded. */
+:root,
+:root[data-company="farsight"] {
+  --brand: 96 165 250;          /* blue-400  #60a5fa */
+  --brand-hover: 59 130 246;    /* blue-500  #3b82f6 */
+  --brand-strong: 37 99 235;    /* blue-600  #2563eb */
+  --brand-soft: 239 246 255;    /* blue-50   #eff6ff */
+  --brand-accent: 21 128 61;    /* green-700 #15803d (comment text) */
+  /* destructive buttons: filled red (unchanged from before) */
+  --danger-bg: 239 68 68;       /* red-500 */
+  --danger-text: 255 255 255;
+  --danger-ring: none;
+}
+
+:root[data-company="vibroz"] {
+  --brand: 214 3 3;             /* #d60303, sampled from the official VIBROZ logo */
+  --brand-hover: 184 2 2;       /* #b80202 */
+  --brand-strong: 158 0 0;      /* #9e0000 */
+  --brand-soft: 253 232 232;    /* #fde8e8 */
+  --brand-accent: 140 10 10;    /* #8c0a0a dark red (comment text) */
+  /* destructive buttons: outlined so they differ from filled coral primary buttons */
+  --danger-bg: 255 255 255;
+  --danger-text: 185 28 28;     /* red-700 */
+  --danger-ring: inset 0 0 0 1px rgb(185 28 28);
+}
+
+:root[data-company="vibroz"] .btn-danger:hover {
+  background-color: rgb(254 242 242); /* red-50 */
+}
+
+/* Destructive button (replaces bg-red-500); look is themed per company above */
+.btn-danger {
+  background-color: rgb(var(--danger-bg));
+  color: rgb(var(--danger-text));
+  box-shadow: var(--danger-ring);
+}
+
+/* Form focus colour (the forms plugin hardcodes blue-600) follows the brand */
+:root[data-company] input:focus,
+:root[data-company] select:focus,
+:root[data-company] textarea:focus {
+  --tw-ring-color: rgb(var(--brand-strong));
+  border-color: rgb(var(--brand-strong));
+}
+
 body {
   color: var(--foreground);
   background: var(--background);
