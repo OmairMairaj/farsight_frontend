@@ -599,7 +599,7 @@ const CategoryPage = () => {
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700">{product.supplier}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center">{product.unit_cost > 0 ? product.unit_cost?.toLocaleString() : 0}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center font-bold">{calculateTotalCost(product) > 0 ? calculateTotalCost(product).toLocaleString() : "-"}</td>
-                                                                        <td className="border border-gray-300 py-2 px-2 sm:px-4 text-brand-accent font-semibold min-w-40">{product.comments || '-'}</td>
+                                                                        <td className="border border-gray-300 py-2 px-2 sm:px-4 text-brand-accent min-w-40">{product.comments || '-'}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-gray-700 text-center min-w-60">{product.deflection || '-'}</td>
                                                                         <td className="border border-gray-300 py-2 px-2 sm:px-4 text-center">
                                                                             <button

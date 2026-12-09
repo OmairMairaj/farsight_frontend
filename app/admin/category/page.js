@@ -349,8 +349,9 @@ const Admin = () => {
                                                 <Image
                                                     src={category.category_image_path || '/images/placeholder.png'}
                                                     alt={category.category_name}
-                                                    width={100}
-                                                    height={50}
+                                                    width={256}
+                                                    height={64}
+                                                    sizes="256px"
                                                     className="w-64 h-16 rounded-md flex items-center object-contain"
                                                 />
                                             </td>
@@ -439,8 +440,9 @@ const Admin = () => {
                                                                         <Image
                                                                             src={category.category_image_path || '/images/placeholder.png'}
                                                                             alt={category.category_name}
-                                                                            width={100}
-                                                                            height={50}
+                                                                            width={256}
+                                                                            height={64}
+                                                                            sizes="256px"
                                                                             className="w-64 h-16 rounded-md flex items-center object-contain"
                                                                         />
                                                                     </td>
